@@ -19,7 +19,7 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
         public string OidcDiscoveryUri => new Uri(new Uri(Authority), IdentityConstants.OidcDiscovery.Path).OriginalString;
 
         /// <summary>
-        /// Gets or sets the 'client_id'
+        /// Gets or sets the client ID required for login.
         /// </summary>
         public string ClientId { get; set; }
 
@@ -92,5 +92,17 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
         /// Interval in seconds for validating the access token through the UserInfo endpoint. Set to 0 to disable. Default disabled.
         /// </summary>
         public int SessionValidationIntervalSeconds { get; set; } = 0;
+
+        internal void ValidateForLogin()
+        {
+            if (string.IsNullOrWhiteSpace(ClientId))
+            {
+                throw new ArgumentException("A client ID is required for login.", nameof(ClientId));
+            }
+            if (ResponseMode != IdentityConstants.ResponseModes.Fragment && ResponseMode != IdentityConstants.ResponseModes.Query)
+            {
+                throw new NotSupportedException($"Response mode {ResponseMode} not supported. Only fragment and query is supported.");
+            }
+        }
     }
 }

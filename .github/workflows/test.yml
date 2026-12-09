@@ -1,0 +1,17 @@
+name: Library tests
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Check library tests and line coverage
+        run: dotnet test tests/ITfoxtec.Identity.BlazorWA.Oidc.Tests -c Release

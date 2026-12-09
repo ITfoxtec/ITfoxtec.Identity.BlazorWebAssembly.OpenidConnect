@@ -9,8 +9,17 @@ Use `dotnet restore ITfoxtec.Identity.BlazorWA.Oidc.sln` before local work. `dot
 ## Coding Style & Naming Conventions
 Follow .NET conventions: four-space indentation, braces on new lines, `PascalCase` types/methods, `camelCase` locals, and `_camelCase` private fields. Keep async APIs suffixed `Async` and prefer expression-bodied members only for trivial getters. Configuration objects mirror the `IdentitySettings` section, so stick with strongly typed options instead of raw dictionaries. Run `dotnet format` before submitting and ensure public APIs remain XML-documented.
 
+Prefer constructor injection for service dependencies. Put new enums in their own files. Keep shared parameters in the same relative order across related methods. Use implementation comments to explain non-obvious protocol or compatibility constraints.
+
+Trace the login, refresh and session-check callers before changing a shared method. Make the smallest change that meets the requirement. Preserve public signatures, exception behaviour and sessions saved by earlier versions unless the fix requires a change.
+
+Keep browser-specific OIDC handling in this client. Reuse existing protocol constants and helpers. Keep validation free of side effects and save session changes only after validation succeeds. Read older session formats where the session is mapped. Use language features supported by every library target and follow the namespace style of the file being edited.
+
 ## Testing Guidelines
-Automated tests are currently light; lean on the sample apps for manual verification of login/logout, token refresh, and cross-domain API calls. When adding tests, use xUnit, name files `<Feature>Tests.cs`, and isolate network dependencies through mocks so they run in CI. Aim for meaningful coverage on `OpenidConnectPkce` flows and token handling, and document new manual test steps in `samples/README.md`.
+
+Maintain at least **75% automated line coverage** for `src/ITfoxtec.Identity.BlazorWA.Oidc`. Run `dotnet test tests/ITfoxtec.Identity.BlazorWA.Oidc.Tests -c Release` to check the threshold on .NET 11. Coverlet measures the library assembly, fails the test run below 75% and writes a Cobertura report to `tests/ITfoxtec.Identity.BlazorWA.Oidc.Tests/TestResults/Release/coverage.cobertura.xml`.
+
+Prioritise login and callback validation, token refresh and expiry, bearer token destinations, and logout. Cover successful flows and failure cases that could leave a session authenticated or send a token to the wrong destination. Use xUnit, name files `<Feature>Tests.cs`, and isolate browser storage and network calls so the suite runs offline. For rejected exchanges, assert which requests were sent and what remains in storage. Keep test doubles faithful to the protocol. Use the sample apps for manual browser checks and document new manual steps in `samples/README.md`.
 
 ## Security & Configuration Tips
 Do not commit real `IdentitySettings` secrets; rely on user secrets or environment variables. Keep trusted URIs inside `AuthorizedUris`, validate callback URLs, and ensure new dependencies do not reintroduce JavaScript-based token handling. Review sample configurations whenever you change scopes or FoxIDs endpoints.

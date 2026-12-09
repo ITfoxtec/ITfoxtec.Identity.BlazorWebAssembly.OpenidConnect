@@ -28,9 +28,9 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageTags>Blazor WebAssembly OpenID Connect (OIDC) Proof Key for Code Exchange (PKCE) id token access token refresh token</PackageTags>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Copyright>Copyright © 2026</Copyright>
-    <AssemblyVersion>1.11.0</AssemblyVersion>
-    <FileVersion>1.11.0</FileVersion>
-    <Version>1.11.0</Version>
+    <AssemblyVersion>1.12.0</AssemblyVersion>
+    <FileVersion>1.12.0</FileVersion>
+    <Version>1.12.0</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
 	<NuGetAudit>true</NuGetAudit>
 	<NuGetAuditMode>all</NuGetAuditMode>
@@ -41,13 +41,14 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ITfoxtec.Identity" Version="2.20.0" />
+    <PackageReference Include="ITfoxtec.Identity" Version="2.21.0" />
   </ItemGroup>
 	
   <ItemGroup Condition=" '$(TargetFramework)' == 'net11.0'">
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="11.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net11.0'">
     <DefineConstants>NET110;NET</DefineConstants>
@@ -67,6 +68,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net10.0'">
     <DefineConstants>NET100;NET</DefineConstants>
@@ -86,6 +88,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="9.0.23" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="9.0.23" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="9.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net9.0'">
     <DefineConstants>NET90;NET</DefineConstants>
@@ -105,6 +108,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="8.0.34" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="8.0.34" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="8.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net8.0'">
     <DefineConstants>NET80;NET</DefineConstants>
@@ -124,6 +128,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="7.0.20" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="7.0.20" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="7.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net7.0'">
     <DefineConstants>NET70;NET</DefineConstants>
@@ -143,6 +148,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="6.0.36" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="6.0.36" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="6.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net6.0'">
     <DefineConstants>NET60;NET</DefineConstants>
@@ -162,6 +168,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
     <PackageReference Include="Blazored.SessionStorage" Version="2.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components" Version="5.0.17" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="5.0.17" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="5.0.0" />
   </ItemGroup>
   <PropertyGroup Condition=" '$(TargetFramework)' == 'net5.0'">
     <DefineConstants>NET50;NET</DefineConstants>

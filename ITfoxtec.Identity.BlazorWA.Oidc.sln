@@ -25,6 +25,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		README.md = README.md
 	EndProjectSection
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ITfoxtec.Identity.BlazorWA.Oidc.Tests", "tests\ITfoxtec.Identity.BlazorWA.Oidc.Tests\ITfoxtec.Identity.BlazorWA.Oidc.Tests.csproj", "{C497E240-42BF-4003-9ADC-BCA013F6D6A9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -47,6 +51,10 @@ Global
 		{0F906965-671F-4BD7-9939-03D27C792CD3}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0F906965-671F-4BD7-9939-03D27C792CD3}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0F906965-671F-4BD7-9939-03D27C792CD3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C497E240-42BF-4003-9ADC-BCA013F6D6A9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C497E240-42BF-4003-9ADC-BCA013F6D6A9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C497E240-42BF-4003-9ADC-BCA013F6D6A9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C497E240-42BF-4003-9ADC-BCA013F6D6A9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -56,6 +64,7 @@ Global
 		{4EF84219-9A87-462F-AF94-21A656587BE8} = {1F3C3DA2-AB8F-4319-A735-ECFDA7D83F79}
 		{A8E24706-23F4-464D-99EE-AEE291CF7C71} = {1F3C3DA2-AB8F-4319-A735-ECFDA7D83F79}
 		{0F906965-671F-4BD7-9939-03D27C792CD3} = {1E56ADB8-9BA2-448F-8AF5-2CE87999A9C4}
+		{C497E240-42BF-4003-9ADC-BCA013F6D6A9} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {24A23892-EB6B-47AC-A016-5B21813D0244}
