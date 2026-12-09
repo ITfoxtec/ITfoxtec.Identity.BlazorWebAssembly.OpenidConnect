@@ -41,7 +41,7 @@ The company name ITfoxtec has changed to FoxIDs but the components will keep the
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ITfoxtec.Identity" Version="2.20.0" />
+    <PackageReference Include="ITfoxtec.Identity" Version="2.21.0" />
   </ItemGroup>
 	
   <ItemGroup Condition=" '$(TargetFramework)' == 'net11.0'">
