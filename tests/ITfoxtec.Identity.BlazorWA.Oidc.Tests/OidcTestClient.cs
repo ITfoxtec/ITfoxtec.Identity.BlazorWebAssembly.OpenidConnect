@@ -3,6 +3,7 @@ using Blazored.SessionStorage;
 using ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect.Models;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
@@ -12,23 +13,30 @@ internal sealed class OidcTestClient : IAsyncDisposable
 {
     internal const string StartUri = "https://app.example.test/app/orders";
     private readonly ServiceProvider _services;
-    internal TestIdentityProvider Issuer { get; } = new();
-    internal TestNavigationManager Navigation { get; } = new();
+    internal TestIdentityProvider Issuer { get; }
+    internal TestNavigationManager Navigation { get; }
     internal OpenidConnectPkce Client => _services.GetRequiredService<OpenidConnectPkce>();
     internal OidcAuthenticationStateProvider Authentication =>
         (OidcAuthenticationStateProvider)_services.GetRequiredService<AuthenticationStateProvider>();
     internal ISessionStorageService Storage => _services.GetRequiredService<ISessionStorageService>();
     internal OpenidConnectPkceSettings Settings => _services.GetRequiredService<OpenidConnectPkceSettings>();
 
-    internal OidcTestClient(Action<OpenidConnectPkceSettings> configure = null)
+    internal OidcTestClient(Action<OpenidConnectPkceSettings> configure = null, string environment = null,
+        string appBase = "https://app.example.test/app/", string authority = TestIdentityProvider.Authority)
     {
+        Issuer = new TestIdentityProvider(authority);
+        Navigation = new TestNavigationManager(appBase);
         var services = new ServiceCollection();
+        if (environment != null)
+        {
+            services.AddSingleton<IWebAssemblyHostEnvironment>(new TestHostEnvironment(environment, appBase));
+        }
         services.AddSingleton<NavigationManager>(Navigation);
         services.AddSingleton<IJSRuntime>(new SessionStorageRuntime());
         services.AddSingleton<IHttpClientFactory>(Issuer);
         services.AddOpenidConnectPkce(settings =>
         {
-            settings.Authority = TestIdentityProvider.Authority;
+            settings.Authority = authority;
             settings.ClientId = "blazor-client";
             configure?.Invoke(settings);
         });
@@ -40,7 +48,12 @@ internal sealed class OidcTestClient : IAsyncDisposable
         return Storage.SetItemAsync("user_session", new OidcUserSession
         {
             ValidUntil = validUntil,
-            Claims = [new ClaimValue { Type = "sub", Value = "alice" }],
+            Claims = [
+                new ClaimValue { Type = "sub", Value = "alice" },
+                new ClaimValue { Type = "iss", Value = Settings.Authority },
+                new ClaimValue { Type = "aud", Value = Settings.ClientId },
+                new ClaimValue { Type = "nonce", Value = "original-nonce" }
+            ],
             AuthenticationType = "oidc",
             AccessToken = "original-access",
             IdToken = "original-id",
@@ -57,10 +70,12 @@ internal sealed class OidcTestClient : IAsyncDisposable
         Issuer.Dispose();
     }
 
+    private sealed record TestHostEnvironment(string Environment, string BaseAddress) : IWebAssemblyHostEnvironment;
+
     internal sealed class TestNavigationManager : NavigationManager
     {
         internal string Destination { get; private set; }
-        internal TestNavigationManager() => Initialize("https://app.example.test/app/", StartUri);
+        internal TestNavigationManager(string appBase) => Initialize(appBase, appBase + "orders");
 
         protected override void NavigateToCore(string uri, bool forceLoad)
         {

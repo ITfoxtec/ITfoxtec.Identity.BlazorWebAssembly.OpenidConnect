@@ -2,9 +2,12 @@
 using ITfoxtec.Identity.Discovery;
 using ITfoxtec.Identity.Helpers;
 using ITfoxtec.Identity.Messages;
+using ITfoxtec.Identity.Tokens;
 using ITfoxtec.Identity.Util;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using System;
@@ -51,10 +54,10 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
             {
                 openidClientPkceSettings = openidClientPkceSettings ?? globalOpenidClientPkceSettings;
 
+                openidClientPkceSettings.ValidateForLogin();
                 var nonce = RandomGenerator.GenerateNonce();
                 var codeVerifier = RandomGenerator.Generate(64);
 
-                ValidateResponseMode(openidClientPkceSettings.ResponseMode);
                 var loginCallBackUri = new Uri(new Uri(navigationManager.BaseUri), openidClientPkceSettings.LoginCallBackPath).OriginalString;
                 var state = await SaveStateAsync(openidClientPkceSettings, loginCallBackUri, navigationManager.Uri, codeVerifier: codeVerifier, nonce: nonce);
 
@@ -102,21 +105,13 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
                 }
 
                 var oidcDiscovery = await GetOidcDiscoveryAsync(openidClientPkceSettings.OidcDiscoveryUri);
-                var authorizationUri = QueryHelpers.AddQueryString(oidcDiscovery.AuthorizationEndpoint, requestDictionary);
+                var authorizationUri = QueryHelpers.AddQueryString(GetOidcUri(oidcDiscovery.AuthorizationEndpoint, openidClientPkceSettings.OidcDiscoveryUri).AbsoluteUri, requestDictionary);
                 navigationManager.NavigateTo(authorizationUri, true);
 
             }
             catch (Exception ex)
             {
                 throw new SecurityException($"Failed to login, Authority '{openidClientPkceSettings.Authority}'.", ex);
-            }
-        }
-
-        private void ValidateResponseMode(string responseMode)
-        {
-            if(responseMode != IdentityConstants.ResponseModes.Fragment && responseMode != IdentityConstants.ResponseModes.Query)
-            {
-                throw new NotSupportedException($"Response mode {responseMode} not supported. Only fragment and query is supported.");
             }
         }
 
@@ -132,11 +127,10 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
                 var openidClientPkceState = await GetState(authenticationResponse.State);
                 if (openidClientPkceState != null)
                 {
-                    (var idTokenPrincipal, var tokenResponse) = await AcquireTokensAsync(openidClientPkceState, authenticationResponse.Code);
-
                     var sessionResponse = responseQuery.ToObject<SessionResponse>();
                     sessionResponse.Validate();
 
+                    (var idTokenPrincipal, var tokenResponse) = await AcquireTokensAsync(openidClientPkceState, authenticationResponse.Code);
                     var validUntil = DateTimeOffset.UtcNow.AddSeconds(tokenResponse.ExpiresIn.HasValue ? tokenResponse.ExpiresIn.Value : 0).AddSeconds(-globalOpenidClientPkceSettings.TokensExpiresBefore);
                     await (authenticationStateProvider as OidcAuthenticationStateProvider).CreateSessionAsync(validUntil, idTokenPrincipal, tokenResponse, sessionResponse.SessionState, openidClientPkceState);
                     navigationManager.NavigateTo(openidClientPkceState.RedirectUri, true);
@@ -163,8 +157,6 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
                 CodeVerifier = openidClientPkceState.CodeVerifier,
             };
 
-            var oidcDiscovery = await GetOidcDiscoveryAsync(openidClientPkceState.OidcDiscoveryUri);
-
             var requestDictionary = tokenRequest.ToDictionary().AddToDictionary(codeVerifierSecret);
             if (openidClientPkceState.Resources?.Count() > 0)
             {
@@ -175,36 +167,24 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
                 requestDictionary = requestDictionary.AddToDictionary(resourceRequest);
             }
 
-            var request = new HttpRequestMessage(HttpMethod.Post, oidcDiscovery.TokenEndpoint);
-            request.Content = new FormUrlEncodedContent(requestDictionary);
-
-            using var response = await GetHttpClient().SendAsync(request);
-            switch (response.StatusCode)
-            {
-                case HttpStatusCode.OK:
-                    var result = await response.Content.ReadAsStringAsync();
-                    var tokenResponse = result.ToObject<TokenResponse>();
-                    tokenResponse.Validate(true);
-                    if (tokenResponse.AccessToken.IsNullOrEmpty()) throw new ArgumentNullException(nameof(tokenResponse.AccessToken), tokenResponse.GetTypeName());
-                    if (tokenResponse.ExpiresIn <= 0) throw new ArgumentNullException(nameof(tokenResponse.ExpiresIn), tokenResponse.GetTypeName());
-
-                    var idTokenPrincipal = await oidcHelper.ValidateOidcWithUserInfoEndpoint(tokenResponse.IdToken, tokenResponse.AccessToken, openidClientPkceState.Nonce);
-                    return (idTokenPrincipal, tokenResponse);
-
-                default:
-                    var resultBadRequest = await response.Content.ReadAsStringAsync();
-                    var tokenResponseBadRequest = resultBadRequest.ToObject<TokenResponse>();
-                    tokenResponseBadRequest.Validate(true);
-                    throw new Exception($"Error login call back, unexpected status code. StatusCode={response.StatusCode}");
-            }
+            return await RequestTokensAsync(openidClientPkceState.OidcDiscoveryUri, requestDictionary, tokenRequest.ClientId, openidClientPkceState.Nonce);
         }
 
         public async Task<OidcUserSession> HandleRefreshTokenAsync(OidcUserSession userSession)
         {
             if (!userSession.RefreshToken.IsNullOrEmpty() && userSession.ValidUntil < DateTimeOffset.UtcNow.AddSeconds(globalOpenidClientPkceSettings.TokensExpiresBefore))
             {
-                var subject = userSession.Claims.Where(c => c.Type == globalOpenidClientPkceSettings.NameClaimType).Select(c => c.Value).SingleOrDefault();
-                (var idTokenPrincipal, var tokenResponse) = await AcquireRefreshTokensAsync(userSession.OidcDiscoveryUri, userSession.ClientId, subject, userSession.RefreshToken);
+                var tokenRequest = new TokenRequest
+                {
+                    GrantType = IdentityConstants.GrantTypes.RefreshToken,
+                    RefreshToken = userSession.RefreshToken,
+                    ClientId = userSession.ClientId
+                };
+                (var idTokenPrincipal, var tokenResponse) = await RequestTokensAsync(userSession.OidcDiscoveryUri, tokenRequest.ToDictionary(), userSession.ClientId, userSession.LoginNonce, userSession);
+                if (tokenResponse.RefreshToken.IsNullOrEmpty())
+                {
+                    tokenResponse.RefreshToken = userSession.RefreshToken;
+                }
 
                 var validUntil = DateTimeOffset.UtcNow.AddSeconds(tokenResponse.ExpiresIn.HasValue ? tokenResponse.ExpiresIn.Value : 0).AddSeconds(-globalOpenidClientPkceSettings.TokensExpiresBefore);
                 return await (authenticationStateProvider as OidcAuthenticationStateProvider).UpdateSessionAsync(validUntil, idTokenPrincipal, tokenResponse, userSession.SessionState, userSession);
@@ -213,73 +193,84 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
             return userSession;
         }
 
-        private async Task<(ClaimsPrincipal idTokenPrincipal, TokenResponse tokenResponse)> AcquireRefreshTokensAsync(string oidcDiscoveryUri, string clientId, string subject, string refreshToken)
+        private async Task<(ClaimsPrincipal idTokenPrincipal, TokenResponse tokenResponse)> RequestTokensAsync(string discoveryUri, Dictionary<string, string> parameters, string clientId, string loginNonce, OidcUserSession previousSession = null)
         {
-            var tokenRequest = new TokenRequest
+            var discovery = await GetOidcDiscoveryAsync(discoveryUri);
+            var endpoint = GetOidcUri(discovery.TokenEndpoint, discoveryUri);
+            GetOidcUri(discovery.Issuer, discoveryUri);
+
+            // OIDC Core 3.1.3.7 permits TLS issuer authentication only for the direct token endpoint response.
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new FormUrlEncodedContent(parameters) };
+            request.SetBrowserRequestOption("redirect", "error");
+            using var client = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient();
+            using var response = await client.SendAsync(request);
+            if (previousSession != null && response.StatusCode != HttpStatusCode.OK && response.StatusCode != HttpStatusCode.BadRequest)
             {
-                GrantType = IdentityConstants.GrantTypes.RefreshToken,
-                RefreshToken = refreshToken,
-                ClientId = clientId,
-            };
-
-            var oidcDiscovery = await GetOidcDiscoveryAsync(oidcDiscoveryUri);
-
-            var request = new HttpRequestMessage(HttpMethod.Post, oidcDiscovery.TokenEndpoint);
-            request.Content = new FormUrlEncodedContent(tokenRequest.ToDictionary());
-
-            var response = await GetHttpClient().SendAsync(request);
-            switch (response.StatusCode)
-            {
-                case HttpStatusCode.OK:
-                    try
-                    {
-                        var result = await response.Content.ReadAsStringAsync();
-                        var tokenResponse = result.ToObject<TokenResponse>();
-                        tokenResponse.Validate(true);
-                        if (tokenResponse.AccessToken.IsNullOrEmpty()) throw new ArgumentNullException(nameof(tokenResponse.AccessToken), tokenResponse.GetTypeName());
-                        if (tokenResponse.ExpiresIn <= 0) throw new ArgumentNullException(nameof(tokenResponse.ExpiresIn), tokenResponse.GetTypeName());
-
-                        var idTokenPrincipal = await oidcHelper.ValidateOidcWithUserInfoEndpoint(tokenResponse.IdToken, tokenResponse.AccessToken);
-
-                        if (!subject.IsNullOrEmpty() && subject != idTokenPrincipal.Claims.Where(c => c.Type == globalOpenidClientPkceSettings.NameClaimType).Single().Value)
-                        {
-                            throw new Exception("New principal has invalid sub claim.");
-                        }
-
-                        if (tokenResponse.RefreshToken.IsNullOrEmpty())
-                        {
-                            tokenResponse.RefreshToken = refreshToken;
-                        }
-
-                        return (idTokenPrincipal, tokenResponse);
-                    }
-                    catch (ResponseErrorException rex)
-                    {
-                        throw new TokenUnavailableException(rex.Message, rex);
-                    }
-
-                case HttpStatusCode.BadRequest:
-                    try
-                    {
-                        var resultBadRequest = await response.Content.ReadAsStringAsync();
-                        var tokenResponseBadRequest = resultBadRequest.ToObject<TokenResponse>();
-                        tokenResponseBadRequest.Validate(true);
-                        throw new TokenUnavailableException($"Error, Bad request. StatusCode={response.StatusCode}");
-                    }
-                    catch (ResponseErrorException rex)
-                    {
-                        throw new TokenUnavailableException(rex.Message, rex);
-                    }
-
-                default:
-                    throw new TokenUnavailableException($"Error, Status Code not expected. StatusCode={response.StatusCode}");
+                throw new TokenUnavailableException($"Error, Status Code not expected. StatusCode={response.StatusCode}");
             }
-        }
 
-        private HttpClient GetHttpClient()
-        {
-            var httpClientFactory = serviceProvider.GetService<IHttpClientFactory>();
-            return httpClientFactory.CreateClient();
+            var tokenResponse = (await response.Content.ReadAsStringAsync()).ToObject<TokenResponse>();
+            try
+            {
+                tokenResponse.Validate(true);
+            }
+            catch (ResponseErrorException ex) when (previousSession != null)
+            {
+                throw new TokenUnavailableException(ex.Message, ex);
+            }
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                if (previousSession != null)
+                {
+                    throw new TokenUnavailableException($"Error, Bad request. StatusCode={response.StatusCode}");
+                }
+                throw new Exception($"Error login call back, unexpected status code. StatusCode={response.StatusCode}");
+            }
+            if (tokenResponse.AccessToken.IsNullOrEmpty())
+            {
+                throw new ArgumentNullException(nameof(tokenResponse.AccessToken), tokenResponse.GetTypeName());
+            }
+            if (tokenResponse.ExpiresIn <= 0)
+            {
+                throw new ArgumentNullException(nameof(tokenResponse.ExpiresIn), tokenResponse.GetTypeName());
+            }
+
+            var jwt = JwtHandler.ReadToken(tokenResponse.IdToken);
+            if (jwt.Issuer != discovery.Issuer)
+            {
+                throw new SecurityException("Invalid ID token issuer.");
+            }
+            if (!jwt.Audiences.Contains(clientId, StringComparer.Ordinal) ||
+                (jwt.Payload.TryGetValue(JwtClaimTypes.Azp, out var azp) && !Equals(azp, clientId)))
+            {
+                throw new SecurityException("ID token audience or authorized party does not match the client ID.");
+            }
+            var now = DateTime.UtcNow;
+            if (jwt.ValidTo <= now || jwt.ValidFrom > now || jwt.IssuedAt == DateTime.MinValue)
+            {
+                throw new SecurityException("Invalid ID token lifetime.");
+            }
+            if (!jwt.Payload.TryGetValue(JwtClaimTypes.Subject, out var sub) || sub is not string subject || subject.Length == 0)
+            {
+                throw new SecurityException("Invalid ID token subject.");
+            }
+
+            var hasNonce = jwt.Payload.TryGetValue(JwtClaimTypes.Nonce, out var nonce);
+            var validateNonce = previousSession == null || (loginNonce != null && hasNonce);
+            if (validateNonce && (string.IsNullOrEmpty(loginNonce) || !loginNonce.Equals(nonce)))
+            {
+                throw new SecurityException("Invalid ID token nonce.");
+            }
+            if (previousSession != null &&
+                (previousSession.Claims.SingleOrDefault(c => c.Type == JwtClaimTypes.Subject)?.Value != subject ||
+                 previousSession.Claims.SingleOrDefault(c => c.Type == JwtClaimTypes.Issuer)?.Value != jwt.Issuer ||
+                 !jwt.Audiences.ToHashSet(StringComparer.Ordinal).SetEquals(previousSession.Claims.Where(c => c.Type == JwtClaimTypes.Audience).Select(c => c.Value))))
+            {
+                throw new SecurityException("ID token subject, issuer or audience changed during refresh.");
+            }
+
+            var identity = new ClaimsIdentity(jwt.Claims, "AuthenticationTypes.Federation", JwtClaimTypes.Subject, JwtClaimTypes.Role) { BootstrapContext = tokenResponse.IdToken };
+            return (new ClaimsPrincipal(identity), tokenResponse);
         }
 
         /// <summary>
@@ -309,7 +300,7 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
 
                 var nameValueCollection = rpInitiatedLogoutRequest.ToDictionary();
                 var oidcDiscovery = await GetOidcDiscoveryAsync(openidClientPkceSettings.OidcDiscoveryUri);
-                var endSessionEndpointUri = QueryHelpers.AddQueryString(oidcDiscovery.EndSessionEndpoint, nameValueCollection);
+                var endSessionEndpointUri = QueryHelpers.AddQueryString(GetOidcUri(oidcDiscovery.EndSessionEndpoint, openidClientPkceSettings.OidcDiscoveryUri).AbsoluteUri, nameValueCollection);
                 navigationManager.NavigateTo(endSessionEndpointUri, true);
             }
             catch (Exception ex)
@@ -349,13 +340,47 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
             return QueryHelpers.ParseQuery(!rUri.Query.IsNullOrWhiteSpace() ? rUri.Query.TrimStart('?') : rUri.Fragment.TrimStart('#')).ToDictionary();
         }
 
+        private Uri GetOidcUri(string value, string discoveryUri = null)
+        {
+            if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
+            {
+                if (uri.Scheme == Uri.UriSchemeHttps)
+                {
+                    return uri;
+                }
+
+                // Local development may use HTTP only on the configured discovery origin.
+                if (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback &&
+                    (discoveryUri == null || uri.GetLeftPart(UriPartial.Authority) == new Uri(discoveryUri).GetLeftPart(UriPartial.Authority)) &&
+                    serviceProvider.GetService<IWebAssemblyHostEnvironment>()?.IsDevelopment() == true && new Uri(navigationManager.Uri).IsLoopback)
+                {
+                    return uri;
+                }
+            }
+
+            throw new SecurityException("An HTTPS OIDC URI is required outside local loopback development.");
+        }
+
+        internal async Task ValidateSessionAccessTokenAsync(OidcUserSession session)
+        {
+            var discovery = await GetOidcDiscoveryAsync(session.OidcDiscoveryUri);
+            var endpoint = GetOidcUri(discovery.UserInfoEndpoint, session.OidcDiscoveryUri);
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            request.SetBrowserRequestOption("redirect", "error");
+            using var client = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient();
+            client.SetAuthorizationHeaderBearer(session.AccessToken);
+            using var response = await client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+        }
+
         private async Task<OidcDiscovery> GetOidcDiscoveryAsync(string oidcDiscoveryUri)
         {
             try
             {
+                var validatedDiscoveryUri = GetOidcUri(oidcDiscoveryUri).OriginalString;
                 var oidcDiscoveryHandler = serviceProvider.GetService<OidcDiscoveryHandler>();
-                oidcDiscoveryHandler.SetDefaultOidcDiscoveryUri(oidcDiscoveryUri);
-                return await oidcDiscoveryHandler.GetOidcDiscoveryAsync(oidcDiscoveryUri);
+                oidcDiscoveryHandler.SetDefaultOidcDiscoveryUri(validatedDiscoveryUri);
+                return await oidcDiscoveryHandler.GetOidcDiscoveryAsync(validatedDiscoveryUri);
             }
             catch (Exception ex)
             {

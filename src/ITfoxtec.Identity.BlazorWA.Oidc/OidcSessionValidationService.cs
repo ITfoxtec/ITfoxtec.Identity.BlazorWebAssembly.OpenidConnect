@@ -1,5 +1,3 @@
-using ITfoxtec.Identity.Discovery;
-using ITfoxtec.Identity.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -82,10 +80,8 @@ namespace ITfoxtec.Identity.BlazorWebAssembly.OpenidConnect
 
             try
             {
-                var discoveryHandler = scope.ServiceProvider.GetService<OidcDiscoveryHandler>();
-                var validationHelper = scope.ServiceProvider.GetService<OidcHelper>();
-                discoveryHandler.SetDefaultOidcDiscoveryUri(userSession.OidcDiscoveryUri);
-                await validationHelper.ValidateAccessTokenWithUserInfoEndpoint(userSession.AccessToken);
+                var client = scope.ServiceProvider.GetRequiredService<OpenidConnectPkce>();
+                await client.ValidateSessionAccessTokenAsync(userSession);
             }
             catch (Exception ex)
             {

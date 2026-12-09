@@ -10,4 +10,6 @@ dotnet run --project samples/BlazorWAOidcSample.Server --no-launch-profile -- --
 
 Login with test user `test1@foxids.com` or `test2@foxids.com` and password `TestAccess!`
 
+In the browser network panel, check that login and refresh each POST directly to the configured token endpoint. HTTPS is required in production. To test HTTP locally, run the Blazor app in `Development` on `localhost` or a loopback IP address and use an HTTP authority on loopback. Its HTTP endpoints must use the same host and port as discovery. UserInfo is called separately when periodic session validation is enabled. A redirect from the token endpoint must fail the exchange.
+
 After upgrading the framework or dependencies, verify login and the OIDC callback, an authorised API call, token refresh after the access token expires, and logout. For cross-domain API testing, configure the API's CORS policy and include its base URI in `IdentitySettings:AuthorizedUris`.

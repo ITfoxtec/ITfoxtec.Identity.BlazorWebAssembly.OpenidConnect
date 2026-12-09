@@ -47,7 +47,7 @@ public class OpenidConnectPkceTests
         var callbackUri = query["redirect_uri"].ToString();
         Assert.Equal("https://app.example.test/app/authentication/login_callback", callbackUri);
         var callback = $"{callbackUri}{separator}code=code-1&state={state}&session_state=session-1";
-        var idToken = app.Issuer.IssueTokens("issued-access", nonce, "issued-refresh");
+        var idToken = app.Issuer.IssueTokens("issued-access", nonce, "issued-refresh", configurePayload: payload => payload.Remove("at_hash"));
         await app.Client.LoginCallBackAsync(callback);
 
         var exchange = Assert.Single(app.Issuer.TokenRequests);
@@ -57,7 +57,7 @@ public class OpenidConnectPkceTests
         Assert.Equal(callbackUri, exchange["redirect_uri"].ToString());
         Assert.Equal(savedState.CodeVerifier, exchange["code_verifier"].ToString());
         Assert.Equal("https://api.example.test/", exchange["resource"].ToString());
-        Assert.Equal("Bearer issued-access", app.Issuer.UserInfoAuthorization);
+        Assert.Null(app.Issuer.UserInfoAuthorization);
         Assert.Equal("issued-access", await app.Authentication.GetAccessToken());
         Assert.Equal(idToken, await app.Authentication.GetIdToken());
         var principal = (await app.Authentication.GetAuthenticationStateAsync()).User;
@@ -69,6 +69,167 @@ public class OpenidConnectPkceTests
 
         await app.Client.LoginCallBackAsync(callback);
         Assert.Single(app.Issuer.TokenRequests);
+    }
+
+    [Fact]
+    public async Task LoginAndRefreshAcceptTheClientAmongSeveralAudiencesAsync()
+    {
+        await using var app = new OidcTestClient(settings => settings.ClientId = null);
+        app.Issuer.Issuer = TestIdentityProvider.Authority + "tenant/";
+        var settings = new OpenidConnectPkceSettings { Authority = TestIdentityProvider.Authority, ClientId = "blazor-client" };
+        await app.Client.LoginAsync(settings);
+        var query = QueryHelpers.ParseQuery(new Uri(app.Navigation.Destination).Query);
+        app.Issuer.IssueTokens("login-access", query["nonce"], "refresh-1",
+            configurePayload: payload => payload["aud"] = new[] { "other-audience", settings.ClientId }, signIdToken: false);
+
+        await app.Client.LoginCallBackAsync($"{query["redirect_uri"]}?code=code-1&state={query["state"]}");
+        var session = await app.Storage.GetItemAsync<OidcUserSession>("user_session");
+        Assert.Equal("login-access", session.AccessToken);
+
+        session.ValidUntil = DateTimeOffset.UtcNow;
+        app.Issuer.IssueTokens("renewed-access",
+            configurePayload: payload => payload["aud"] = new[] { settings.ClientId, "other-audience" }, signIdToken: false);
+        Assert.Equal("renewed-access", (await app.Client.HandleRefreshTokenAsync(session)).AccessToken);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MissingClientIdIsRejectedBeforeLoginAsync(string clientId)
+    {
+        await using var app = new OidcTestClient(settings => settings.ClientId = clientId);
+
+        var error = await Assert.ThrowsAsync<SecurityException>(() => app.Client.LoginAsync());
+
+        Assert.Equal(nameof(OpenidConnectPkceSettings.ClientId), Assert.IsType<ArgumentException>(error.InnerException).ParamName);
+        Assert.Equal(0, app.Issuer.DiscoveryRequests);
+        Assert.Null(app.Navigation.Destination);
+    }
+
+    [Theory]
+    [InlineData("iss", "https://other.example.test/", "Invalid ID token issuer.")]
+    [InlineData("aud", "another-client", "ID token audience or authorized party does not match the client ID.")]
+    [InlineData("aud", "BLAZOR-CLIENT", "ID token audience or authorized party does not match the client ID.")]
+    [InlineData("azp", "another-client", "ID token audience or authorized party does not match the client ID.")]
+    [InlineData("exp", 1L, "Invalid ID token lifetime.")]
+    [InlineData("iat", null, "Invalid ID token lifetime.")]
+    [InlineData("sub", null, "Invalid ID token subject.")]
+    public async Task InvalidIdTokenClaimDoesNotCreateSessionAsync(string claim, object value, string expectedMessage)
+    {
+        await using var app = new OidcTestClient();
+        await app.Client.LoginAsync();
+        var query = QueryHelpers.ParseQuery(new Uri(app.Navigation.Destination).Query);
+        app.Issuer.IssueTokens("issued-access", query["nonce"], configurePayload: payload =>
+        {
+            if (value == null)
+            {
+                payload.Remove(claim);
+            }
+            else
+            {
+                payload[claim] = value;
+            }
+        });
+
+        var error = await Assert.ThrowsAsync<SecurityException>(() =>
+            app.Client.LoginCallBackAsync($"{query["redirect_uri"]}?code=code-1&state={query["state"]}"));
+
+        Assert.Equal(expectedMessage, Assert.IsType<SecurityException>(error.InnerException).Message);
+        Assert.Null(await app.Storage.GetItemAsync<OidcUserSession>("user_session"));
+        Assert.Null(app.Issuer.UserInfoAuthorization);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8800/")]
+    [InlineData("http://127.0.0.1:8800/")]
+    [InlineData("http://[::1]:8800/")]
+    public async Task LocalDevelopmentAcceptsLoginAndRefreshOverHttpAsync(string authority)
+    {
+        await using var app = new OidcTestClient(environment: "Development", appBase: "http://localhost:8801/", authority: authority);
+        await app.Client.LoginAsync();
+        var query = QueryHelpers.ParseQuery(new Uri(app.Navigation.Destination).Query);
+        app.Issuer.IssueTokens("login-access", query["nonce"], "refresh-1");
+
+        await app.Client.LoginCallBackAsync($"{query["redirect_uri"]}?code=code-1&state={query["state"]}");
+        Assert.Equal("login-access", await app.Authentication.GetAccessToken());
+        var session = await app.Storage.GetItemAsync<OidcUserSession>("user_session");
+        session.ValidUntil = DateTimeOffset.UtcNow;
+        app.Issuer.IssueTokens("renewed-access", configurePayload: payload => payload["at_hash"] = "different-hash");
+
+        Assert.Equal("renewed-access", (await app.Client.HandleRefreshTokenAsync(session)).AccessToken);
+        Assert.Equal(2, app.Issuer.TokenRequests.Count);
+    }
+
+    [Theory]
+    [InlineData("Production", "http://localhost:8801/", "http://localhost:8800/")]
+    [InlineData("Staging", "http://localhost:8801/", "http://localhost:8800/")]
+    [InlineData(null, "http://localhost:8801/", "http://localhost:8800/")]
+    [InlineData("Development", "https://app.example.test/", "http://localhost:8800/")]
+    [InlineData("Development", "http://localhost:8801/", "http://localhost.example.test/")]
+    public async Task HttpOutsideLocalDevelopmentIsRejectedBeforeDiscoveryAsync(string environment, string appBase, string authority)
+    {
+        await using var app = new OidcTestClient(environment: environment, appBase: appBase, authority: authority);
+
+        var error = await Assert.ThrowsAsync<SecurityException>(() => app.Client.LoginAsync());
+
+        Assert.Contains("HTTPS", error.GetBaseException().Message);
+        Assert.Equal(0, app.Issuer.DiscoveryRequests);
+        Assert.Null(app.Navigation.Destination);
+    }
+
+    [Theory]
+    [InlineData("https://issuer.example.test/", "http://localhost:8800/", false)]
+    [InlineData("http://localhost:8800/", "http://localhost:9999/", false)]
+    [InlineData("http://localhost:8800/", "http://issuer.example.test/", true)]
+    public async Task RefreshRejectsHttpMetadataOutsideTheDiscoveryOriginAsync(string authority, string otherOrigin, bool changeIssuer)
+    {
+        await using var app = new OidcTestClient(environment: "Development", appBase: "http://localhost:8801/", authority: authority);
+        if (changeIssuer)
+        {
+            app.Issuer.Issuer = otherOrigin;
+        }
+        else
+        {
+            app.Issuer.TokenEndpoint = otherOrigin + "token";
+        }
+        await app.StoreSessionAsync(DateTimeOffset.UtcNow, "refresh-1");
+
+        var error = await Assert.ThrowsAsync<SecurityException>(() => app.Authentication.GetAccessToken());
+
+        Assert.Contains("HTTPS", error.Message);
+        Assert.Empty(app.Issuer.TokenRequests);
+    }
+
+    [Fact]
+    public async Task InvalidSessionStateIsRejectedBeforeExchangingTheCodeAsync()
+    {
+        await using var app = new OidcTestClient();
+        await app.Client.LoginAsync();
+        var query = QueryHelpers.ParseQuery(new Uri(app.Navigation.Destination).Query);
+        var sessionState = new string('x', IdentityConstants.MessageLength.SessionStatedMax + 1);
+        var callback = $"{query["redirect_uri"]}?code=code-1&state={query["state"]}&session_state={sessionState}";
+
+        await Assert.ThrowsAsync<SecurityException>(() => app.Client.LoginCallBackAsync(callback));
+
+        Assert.Empty(app.Issuer.TokenRequests);
+        Assert.Null(await app.Storage.GetItemAsync<OidcUserSession>("user_session"));
+    }
+
+    [Fact]
+    public async Task InsecureTokenEndpointIsRejectedBeforeSendingTheCodeAsync()
+    {
+        await using var app = new OidcTestClient();
+        app.Issuer.TokenEndpoint = "http://issuer.example.test/token";
+        await app.Client.LoginAsync();
+        var query = QueryHelpers.ParseQuery(new Uri(app.Navigation.Destination).Query);
+
+        var error = await Assert.ThrowsAsync<SecurityException>(() =>
+            app.Client.LoginCallBackAsync($"{query["redirect_uri"]}?code=code-1&state={query["state"]}"));
+
+        Assert.Contains("HTTPS", Assert.IsType<SecurityException>(error.InnerException).Message);
+        Assert.Empty(app.Issuer.TokenRequests);
+        Assert.Null(await app.Storage.GetItemAsync<OidcUserSession>("user_session"));
     }
 
     [Fact]
